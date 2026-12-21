@@ -10,6 +10,7 @@ from app.services.microsoft_auth import acquire_approval_token
 logger = logging.getLogger(__name__)
 
 POLL_INTERVAL_SECONDS = 15
+FOLLOW_UP_SUFFIX = "\n\n¿Necesitas algo más?"
 
 
 def _notify_requester(
@@ -146,6 +147,7 @@ def build_completion_message(approval) -> str:
             f"(solicitud #{approval.id}). "
             f"Contraseña temporal: \"{temp_password}\". "
             "Debe cambiarla al iniciar sesión."
+            f"{FOLLOW_UP_SUFFIX}"
         )
 
     if approval.status == "FAILED":
@@ -153,9 +155,13 @@ def build_completion_message(approval) -> str:
             f"La solicitud #{approval.id} para "
             f"'{approval.ad_username}' no pudo completarse: "
             f"{approval.result}"
+            f"{FOLLOW_UP_SUFFIX}"
         )
 
-    return f"Solicitud #{approval.id}: {approval.result}"
+    return (
+        f"Solicitud #{approval.id}: {approval.result}"
+        f"{FOLLOW_UP_SUFFIX}"
+    )
 
 
 def build_rejection_message(approval) -> str:
@@ -167,12 +173,14 @@ def build_rejection_message(approval) -> str:
             f"Tu solicitud de restablecimiento de contraseña "
             f"para '{approval.ad_username}' fue RECHAZADA. "
             f"Motivo: {motivo}."
+            f"{FOLLOW_UP_SUFFIX}"
         )
 
     return (
         f"Tu solicitud de desbloqueo "
         f"para '{approval.ad_username}' fue RECHAZADA. "
         f"Motivo: {motivo}."
+        f"{FOLLOW_UP_SUFFIX}"
     )
 
 

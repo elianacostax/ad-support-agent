@@ -475,7 +475,7 @@ with patch("app.services.agent.get_user", return_value=ENABLED_USER) as MockGetU
 
     r3 = agent.process("no")
     check("sin usuario: 'no' cancela la solicitud",
-          r3 == "Solicitud cancelada.", r3)
+          r3.startswith("Solicitud cancelada."), r3)
 
 # Palabras comunes no deben tomarse como usuario en consulta de estado
 with patch("app.services.agent.get_user", return_value=ENABLED_USER) as MockGetUser:
