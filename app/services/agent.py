@@ -6,6 +6,7 @@ from app.db.database import SessionLocal
 from app.services.active_directory import get_user
 from app.services.approval_service import ApprovalService
 from app.services.audit import write_audit
+from app.services.faq import answer_faq
 from app.services.intent import detect_intent, extract_username, is_stopword
 from app.services.microsoft_auth import acquire_approval_token
 
@@ -246,38 +247,20 @@ class ADSupportAgent:
         intent = detect_intent(message)
         self.awaiting_follow_up = False
 
-        if intent == "unlock":
-            username = extract_username(message)
-
-            if not username:
-                self.pending_action = "unlock"
-                self.pending_at = datetime.now(timezone.utc)
-
-                return "Claro. ¿Cuál es tu usuario de red?"
-
-            return self._check_account(username)
-
-        if intent == "password_reset":
-            username = extract_username(message)
-
-            if not username:
-                self.pending_action = "password_reset"
-                self.pending_at = datetime.now(timezone.utc)
-
-                return "Claro. ¿Cuál es tu usuario de red?"
-
-            return self._check_account(username, for_password_reset=True)
-
-        if intent == "status":
+        if intent in {"unlock", "password_reset", "status"}:
             username = extract_username(message)
 
             if username:
+                if intent == "unlock":
+                    return self._check_account(username)
+
+                if intent == "password_reset":
+                    return self._check_account(
+                        username,
+                        for_password_reset=True,
+                    )
+
                 return self._return_status(username)
-
-            self.pending_action = "status_username"
-            self.pending_at = datetime.now(timezone.utc)
-
-            return "¿Cuál es tu usuario de red?"
 
         if self._is_farewell(message):
             self._reset()
@@ -288,6 +271,29 @@ class ADSupportAgent:
 
         if self._is_greeting(message):
             return self._greeting()
+
+        faq_answer = answer_faq(message)
+
+        if faq_answer:
+            return self._finish(faq_answer)
+
+        if intent == "unlock":
+            self.pending_action = "unlock"
+            self.pending_at = datetime.now(timezone.utc)
+
+            return "Claro. ¿Cuál es tu usuario de red?"
+
+        if intent == "password_reset":
+            self.pending_action = "password_reset"
+            self.pending_at = datetime.now(timezone.utc)
+
+            return "Claro. ¿Cuál es tu usuario de red?"
+
+        if intent == "status":
+            self.pending_action = "status_username"
+            self.pending_at = datetime.now(timezone.utc)
+
+            return "¿Cuál es tu usuario de red?"
 
         if self._is_affirmative(message):
             return "¡Perfecto! Cuéntame, ¿qué necesitas?"
