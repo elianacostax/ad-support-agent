@@ -346,6 +346,51 @@ def test_connect_sin_cuenta_de_servicio_falla_explicito(monkeypatch):
     assert "AD_BIND_USER" in str(exc.value)
 
 
+@pytest.mark.parametrize(
+    ("transport", "expected_port", "expected_ssl"),
+    [("starttls", 389, False), ("ldaps", 636, True)],
+)
+def test_connect_elige_transporte(monkeypatch, transport, expected_port, expected_ssl):
+    """starttls usa 389 sin SSL directo; ldaps usa 636 con SSL directo."""
+    captured = {}
+
+    def fake_server(host, **kwargs):
+        captured["host"] = host
+        captured.update(kwargs)
+        return object()
+
+    class FakeConnection:
+        def __init__(self, server, **kwargs):
+            captured["conn_kwargs"] = kwargs
+            self.bound = True
+
+    monkeypatch.setattr(ad.settings, "ad_bind_user", "svc@dominio")
+    monkeypatch.setattr(ad.settings, "ad_bind_password", "secreto")
+    monkeypatch.setattr(ad.settings, "ad_server", "DC.ejemplo")
+    monkeypatch.setattr(ad.settings, "ad_ldap_transport", transport)
+    monkeypatch.setattr(ad, "Server", fake_server)
+    monkeypatch.setattr(ad, "Connection", FakeConnection)
+
+    conn = ad._connect()
+
+    assert isinstance(conn, FakeConnection)
+    assert captured["host"] == "DC.ejemplo"
+    assert captured["port"] == expected_port
+    assert captured["use_ssl"] is expected_ssl
+    assert captured["conn_kwargs"]["auto_bind"] is True
+
+
+def test_connect_transporte_invalido_falla(monkeypatch):
+    monkeypatch.setattr(ad.settings, "ad_bind_user", "svc@dominio")
+    monkeypatch.setattr(ad.settings, "ad_bind_password", "secreto")
+    monkeypatch.setattr(ad.settings, "ad_ldap_transport", "ftp")
+
+    with pytest.raises(RuntimeError) as exc:
+        ad._connect()
+
+    assert "AD_LDAP_TRANSPORT" in str(exc.value)
+
+
 # ------------------------------------------------------------------
 # list_locked_enabled_users
 # ------------------------------------------------------------------

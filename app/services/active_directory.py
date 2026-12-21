@@ -15,6 +15,7 @@ _UAC_PASSWORD_EXPIRED = 0x800000
 _FILETIME_EPOCH = datetime(1601, 1, 1, tzinfo=timezone.utc)
 
 _LDAPS_PORT = 636
+_LDAP_PORT = 389
 _TIMEOUT_SECONDS = 20
 
 
@@ -44,21 +45,36 @@ def _base_dn() -> str:
 
 
 def _connect() -> Connection:
-    """Abre una sesión LDAPS con validación de certificado."""
+    """Abre una sesión LDAP cifrada (StartTLS o LDAPS) con validación de certificado."""
     if not settings.ad_bind_user or not settings.ad_bind_password:
         raise RuntimeError(
             "Falta la cuenta de servicio de AD "
             "(AD_BIND_USER / AD_BIND_PASSWORD)."
         )
 
+    transport = settings.ad_ldap_transport.strip().lower()
     tls = Tls(validate=True)
-    server = Server(
-        settings.ad_server,
-        port=_LDAPS_PORT,
-        use_ssl=True,
-        tls=tls,
-        get_info=ALL,
-    )
+
+    if transport == "ldaps":
+        server = Server(
+            settings.ad_server,
+            port=_LDAPS_PORT,
+            use_ssl=True,
+            tls=tls,
+            get_info=ALL,
+        )
+    elif transport == "starttls":
+        server = Server(
+            settings.ad_server,
+            port=_LDAP_PORT,
+            use_ssl=False,
+            tls=tls,
+            get_info=ALL,
+        )
+    else:
+        raise RuntimeError(
+            "AD_LDAP_TRANSPORT inválido: usa 'starttls' (389) o 'ldaps' (636)."
+        )
 
     try:
         return Connection(

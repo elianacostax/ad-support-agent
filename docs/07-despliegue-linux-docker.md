@@ -161,10 +161,169 @@ Si llevas el `.env` de Windows, ten en cuenta:
 
 ---
 
-## 8. Troubleshooting rápido
+## 8. Conexión con Microsoft Teams sin Azure (túnel + Teams Developer CLI)
+
+El bot **Nitor** (`dc542ec7-8763-486a-9093-6503b52478e8`) es una app **Teams-managed** creada desde el Teams Developer Portal, no un Azure Bot. Su `Messaging endpoint` se puede consultar/actualizar con el **Teams Developer CLI** sin suscripción de Azure.
+
+### 8.1 Túnel público actual: Tailscale Funnel
+
+El servidor está en red privada (`10.250.99.78`), así que Teams necesita una URL HTTPS pública hacia el puerto `3978`. Actualmente se publica con **Tailscale Funnel**, que entrega una URL fija sin abrir puertos ni depender de Azure:
+
+- URL pública: `https://nitor-unetrans.tail662291.ts.net`
+- Endpoint de Teams: `https://nitor-unetrans.tail662291.ts.net/api/messages`
+- Servicio local detrás del proxy: `http://127.0.0.1:3978`
+
+Instalación y activación (ya aplicada en el servidor):
+
+```bash
+curl -fsSL https://tailscale.com/install.sh | sh
+sudo systemctl enable --now tailscaled
+
+# Une el servidor al tailnet con un hostname fijo (imprime una URL para iniciar sesión)
+sudo tailscale up --hostname=nitor-unetrans --accept-dns=false
+
+# Desactivar expiración de clave del nodo en la consola de Tailscale:
+# https://login.tailscale.com/admin/machines -> nitor-unetrans -> ⋯ -> Disable key expiry
+
+# Publicar el puerto 3978 (la primera vez pide habilitar Funnel en la consola)
+sudo tailscale funnel 3978
+
+# Dejarlo persistente en segundo plano (se restaura al reiniciar)
+sudo tailscale funnel --bg 3978
+tailscale funnel status
+```
+
+Verificar desde el PC (sin necesidad de estar conectado al tailnet):
+
+```bash
+curl -4 -s https://nitor-unetrans.tail662291.ts.net/health
+# {"status":"ok","service":"ad-support-agent"}
+```
+
+> ℹ️ Funnel está en beta y depende de que el nodo siga activo en el tailnet. Si se cambia el hostname o se recrea el nodo, cambia la URL y hay que actualizar el endpoint (ver 8.4).
+
+### 8.2 Alternativa anterior: Dev Tunnel (deshabilitado)
+
+El túnel anterior usaba el CLI de **Dev Tunnels** (`/usr/local/bin/devtunnel`) y su servicio `adtunnel.service` quedó deshabilitado al migrar a Tailscale Funnel.
+
+- Tunnel ID anterior: `giant-dog-zftt01w.use2`
+- URL anterior: `https://giant-dog-zftt01w-3978.use2.devtunnels.ms`
+
+Solo se usaría como alternativa temporal. Crear un túnel persistente (máximo 30 días):
+
+```bash
+devtunnel user login -d          # cuenta Microsoft o GitHub del servidor
+devtunnel create --allow-anonymous -e 30d
+# Guardar el Tunnel ID que imprime (ej. xxxxx.use2)
+
+devtunnel port create <TUNNEL_ID> -p 3978
+nohup devtunnel host <TUNNEL_ID> > ~/devtunnel.log 2>&1 &
+cat ~/devtunnel.log              # ver "Connect via browser: https://..."
+```
+
+> ⚠️ El túnel expira a los **30 días**. Si se recrea con otro ID, cambia la URL y hay que actualizar el endpoint (ver 8.4).
+
+#### 8.2.1 Dejarlo como servicio systemd (Dev Tunnel)
+
+```bash
+pkill -f "devtunnel host <TUNNEL_ID>" || true
+
+sudo tee /etc/systemd/system/adtunnel.service > /dev/null <<'EOF'
+[Unit]
+Description=Dev Tunnel Nitor AD Support Agent
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+User=poc2
+Environment=HOME=/home/poc2
+ExecStart=/usr/local/bin/devtunnel host <TUNNEL_ID>
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+sudo systemctl daemon-reload
+sudo systemctl enable --now adtunnel
+sudo systemctl status adtunnel --no-pager
+```
+
+Verificar desde el servidor o desde el PC:
+
+```bash
+curl -s https://<TUNNEL_ID_SIN_CLUSTER>-3978.use2.devtunnels.ms/health
+# {"status":"ok","service":"ad-support-agent"}
+```
+
+Para el túnel anterior (actualmente deshabilitado):
+
+```bash
+curl -s https://giant-dog-zftt01w-3978.use2.devtunnels.ms/health
+```
+
+### 8.3 Consultar y actualizar el endpoint de Teams (sin Azure)
+
+En el PC (requiere Node.js >= 20):
+
+```bash
+npm install -g @microsoft/teams.cli@latest
+teams login --device-code
+teams app bot get dc542ec7-8763-486a-9093-6503b52478e8
+# Debe imprimir: tm   (Teams-managed; si imprime "azure" el bot vive en Azure)
+```
+
+Actualizar el endpoint a la URL pública actual (Tailscale Funnel):
+
+```bash
+teams app update dc542ec7-8763-486a-9093-6503b52478e8 \
+  --endpoint "https://nitor-unetrans.tail662291.ts.net/api/messages"
+```
+
+El comando hace automáticamente:
+- Cambia `messagingEndpoint` del bot en el Developer Portal.
+- Agrega el dominio del endpoint a `validDomains`.
+- Sube la versión patch de la app (p. ej. `1.0.1` → `1.0.2`). Si Teams no refleja el cambio, desinstalar y reinstalar la app en Teams:
+  `https://teams.microsoft.com/l/app/dc542ec7-8763-486a-9093-6503b52478e8?installAppPackage=true&appTenantId=7ead85f8-a0a6-4c68-b709-4dfdc4601320`
+
+Verificar que el endpoint apunta al túnel y que llega al servidor:
+
+```bash
+teams app get dc542ec7-8763-486a-9093-6503b52478e8 --json
+
+# Un POST sin JWT debe llegar al servidor y responder con error (no quedarse en timeout)
+curl -4 -i -X POST https://nitor-unetrans.tail662291.ts.net/api/messages
+```
+
+Luego probar en Teams escribiendo `hola` a **Nitor** y revisar los logs:
+
+```bash
+# Desde cualquier carpeta (no requiere estar en la carpeta del compose)
+docker logs -f --tail 50 ad-support-agent
+```
+
+Deben aparecer `POST /api/messages HTTP/1.1 200 OK` y `[TEAMS] ... message='hola'`.
+
+### 8.4 Si el túnel cambia de URL
+
+1. Obtener la nueva URL pública (`tailscale funnel status` o `~/devtunnel.log` si es Dev Tunnel) y actualizar el DNS/hostname si aplica.
+2. Ejecutar en el PC:
+   ```bash
+   teams app update dc542ec7-8763-486a-9093-6503b52478e8 \
+     --endpoint "https://<nueva-url>/api/messages"
+   ```
+3. Confirmar con `teams app get dc542ec7-8763-486a-9093-6503b52478e8 --json` y probar en Teams.
+
+---
+
+## 9. Troubleshooting rápido
 
 | Síntoma | Causa probable | Acción |
 |---------|----------------|--------|
+| `docker compose logs` dice `no configuration file provided` | Estás fuera de la carpeta del proyecto en el servidor | Usar `docker logs -f --tail 50 ad-support-agent` o entrar a la carpeta con `docker-compose.yml` |
+| Teams no responde y logs no muestran `POST /api/messages` | Endpoint de Teams apunta a una URL vieja/caída | Verificar `teams app get dc542ec7-... --json` y `curl .../health`; actualizar endpoint con `teams app update` |
+| `curl .../health` no responde | Funnel/Tailscale caído o Dev Tunnel detenido | `tailscale status`, `tailscale funnel status`, `systemctl status tailscaled`; si se usa Dev Tunnel: `sudo systemctl status adtunnel` |
 | `Falta AD_BIND_USER` | `.env` no cargado o variable vacía | Revisar `.env` y `docker compose config` |
 | LDAPS `Verify return code: 21` | CA del DC no instalada en Ubuntu | Instalar CA (ver docs/06 §3.2) |
 | `0 bloqueadas` en dry-run | Filtro LDAP no coincide o cuenta de servicio sin permisos de lectura | Validar `Get-ADUser` con `sittiad` y revisar OU base (`_base_dn()`) |
@@ -173,7 +332,7 @@ Si llevas el `.env` de Windows, ten en cuenta:
 
 ---
 
-## 9. Próximos pasos después del despliegue
+## 10. Próximos pasos después del despliegue
 
 1. Ejecutar `docker compose up -d --build` y validar `/health`.
 2. Correr `daily_ad_unlock.py` en dry-run durante 1 semana y revisar `daily_unlock.log`.
