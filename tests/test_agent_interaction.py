@@ -28,7 +28,7 @@ def test_saludo_personalizado_presenta_capacidades():
     reply = build_agent().process("Hola")
 
     assert "¡Hola, Sergio!" in reply
-    assert "Nitor" in reply
+    assert "Helios" in reply
     assert "Desbloquear una cuenta" in reply
     assert "Restablecer la contraseña" in reply
     assert "Consultar el estado" in reply

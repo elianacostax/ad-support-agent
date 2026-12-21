@@ -163,7 +163,7 @@ Si llevas el `.env` de Windows, ten en cuenta:
 
 ## 8. Conexión con Microsoft Teams sin Azure (túnel + Teams Developer CLI)
 
-El bot **Nitor** (`dc542ec7-8763-486a-9093-6503b52478e8`) es una app **Teams-managed** creada desde el Teams Developer Portal, no un Azure Bot. Su `Messaging endpoint` se puede consultar/actualizar con el **Teams Developer CLI** sin suscripción de Azure.
+El bot **Helios** (`dc542ec7-8763-486a-9093-6503b52478e8`) es una app **Teams-managed** creada desde el Teams Developer Portal, no un Azure Bot. Su `Messaging endpoint` se puede consultar/actualizar con el **Teams Developer CLI** sin suscripción de Azure.
 
 ### 8.1 Túnel público actual: Tailscale Funnel
 
@@ -172,6 +172,8 @@ El servidor está en red privada (`10.250.99.78`), así que Teams necesita una U
 - URL pública: `https://nitor-unetrans.tail662291.ts.net`
 - Endpoint de Teams: `https://nitor-unetrans.tail662291.ts.net/api/messages`
 - Servicio local detrás del proxy: `http://127.0.0.1:3978`
+
+> ℹ️ El bot se llama **Helios**; el hostname de Tailscale conserva el nombre histórico `nitor-unetrans` para no invalidar el endpoint de Teams.
 
 Instalación y activación (ya aplicada en el servidor):
 
@@ -230,7 +232,7 @@ pkill -f "devtunnel host <TUNNEL_ID>" || true
 
 sudo tee /etc/systemd/system/adtunnel.service > /dev/null <<'EOF'
 [Unit]
-Description=Dev Tunnel Nitor AD Support Agent
+Description=Dev Tunnel Helios AD Support Agent
 After=network-online.target docker.service
 Wants=network-online.target
 
@@ -296,7 +298,7 @@ teams app get dc542ec7-8763-486a-9093-6503b52478e8 --json
 curl -4 -i -X POST https://nitor-unetrans.tail662291.ts.net/api/messages
 ```
 
-Luego probar en Teams escribiendo `hola` a **Nitor** y revisar los logs:
+Luego probar en Teams escribiendo `hola` a **Helios** y revisar los logs:
 
 ```bash
 # Desde cualquier carpeta (no requiere estar en la carpeta del compose)

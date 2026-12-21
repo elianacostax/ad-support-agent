@@ -24,11 +24,11 @@ _GREETING_PHRASES = {
     "hola buenos dias",
     "hola buenas tardes",
     "hola buenas noches",
-    "hola nitor",
-    "buenas nitor",
-    "buenos dias nitor",
-    "buenas tardes nitor",
-    "buenas noches nitor",
+    "hola helios",
+    "buenas helios",
+    "buenos dias helios",
+    "buenas tardes helios",
+    "buenas noches helios",
     "hey",
     "hello",
     "hi",
@@ -716,7 +716,7 @@ class ADSupportAgent:
         name = f", {first_name}" if first_name else ""
 
         return (
-            f"¡Hola{name}! 👋 Soy Nitor, tu asistente de soporte "
+            f"¡Hola{name}! 👋 Soy Helios, tu asistente de soporte "
             "de Mesa de Ayuda.\n\n"
             "Puedo ayudarte a:\n"
             "• Desbloquear una cuenta de Active Directory.\n"
