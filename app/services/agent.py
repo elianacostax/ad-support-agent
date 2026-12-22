@@ -105,6 +105,38 @@ _AFFIRMATIVE_PHRASES = {
 # de una confirmación pendiente.
 _EXPLICIT_FAREWELL_PHRASES = _FAREWELL_PHRASES - {"no"}
 
+# Respuestas afirmativas/negativas a la confirmación de una solicitud.
+# Se comparan sobre texto normalizado (sin acentos ni signos).
+_CONFIRMATION_YES_PHRASES = _AFFIRMATIVE_PHRASES | {
+    "si",
+    "si gracias",
+    "si claro",
+    "confirmo",
+    "confirmar",
+    "confirmado",
+    "correcto",
+    "afirmativo",
+    "hazlo",
+    "adelante",
+    "desbloqueala",
+    "desbloquearla",
+    "desbloquea",
+    "restablecela",
+    "restablecerla",
+    "restablece",
+}
+
+_CONFIRMATION_NO_PHRASES = {
+    "no",
+    "no gracias",
+    "no por favor",
+    "no por ahora",
+    "cancelar",
+    "cancela",
+    "cancelado",
+    "dejalo",
+}
+
 
 def _normalize_text(message: str) -> str:
     normalized = unicodedata.normalize("NFKD", message)
@@ -141,18 +173,16 @@ class ADSupportAgent:
             username = self.pending_username
 
             was_password_reset = self.pending_action == "password_reset"
+            was_unlock = self.pending_action == "unlock"
+            was_status = self.pending_action == "status_username"
 
             write_audit(
                 session_id=self.session_id,
                 requester_id=self.requester_id,
                 action=(
-                    "UNLOCK"
-                    if self.pending_action == "unlock"
-                    else (
-                        "PASSWORD_RESET"
-                        if was_password_reset
-                        else "STATUS"
-                    )
+                    "PASSWORD_RESET"
+                    if was_password_reset
+                    else ("UNLOCK" if was_unlock else "STATUS")
                 ),
                 username=username,
                 result="EXPIRED",
@@ -168,9 +198,15 @@ class ADSupportAgent:
                     "debes iniciar nuevamente la solicitud."
                 )
 
+            if was_unlock:
+                return self._finish(
+                    "La solicitud de desbloqueo ha vencido por tiempo de espera. "
+                    "Por seguridad, debes iniciar nuevamente la solicitud."
+                )
+
             return self._finish(
-                "La solicitud de desbloqueo ha vencido por tiempo de espera. "
-                "Por seguridad, debes iniciar nuevamente la solicitud."
+                "La consulta de estado ha vencido por tiempo de espera. "
+                "Debes iniciarla nuevamente."
             )
 
         if self.pending_action and self._is_explicit_farewell(message):
@@ -190,11 +226,13 @@ class ADSupportAgent:
                         ),
                     )
 
-                text = message.casefold().strip()
+                text = _normalize_text(message)
 
                 # Respuestas de confirmación antes de tener usuario:
                 # no deben tomarse como nombre de usuario.
-                if text in {"no", "cancelar", "cancela", "cancelado"}:
+                if text in {
+                    "no", "cancelar", "cancela", "cancelado", "dejalo",
+                }:
                     was_password_reset = (
                         self.pending_action == "password_reset"
                     )
@@ -216,7 +254,10 @@ class ADSupportAgent:
 
                     return self._finish("Solicitud cancelada.")
 
-                if text in {"si", "sí", "confirmo", "confirmar"}:
+                if text in {
+                    "si", "si por favor", "si claro", "confirmo",
+                    "confirmar", "por favor", "claro", "ok", "dale",
+                }:
                     return "¿Cuál es tu usuario de red?"
 
                 if self._looks_like_username(message):
@@ -417,30 +458,9 @@ class ADSupportAgent:
         )
 
     def _handle_confirmation(self, message: str) -> str:
-        text = message.casefold().strip()
+        text = _normalize_text(message)
 
-        yes = {
-            "si",
-            "sí",
-            "confirmo",
-            "confirmar",
-            "desbloqueala",
-            "desbloquéala",
-            "desbloquearla",
-            "hazlo",
-            "adelante",
-        }
-
-        no = {
-            "no",
-            "cancelar",
-            "cancela",
-            "cancelado",
-            "déjalo",
-            "dejalo",
-        }
-
-        if text in yes:
+        if text in _CONFIRMATION_YES_PHRASES:
             username = self.pending_username
 
             if not username:
@@ -638,7 +658,7 @@ class ADSupportAgent:
                 "sea aprobada."
             )
 
-        if text in no:
+        if text in _CONFIRMATION_NO_PHRASES:
             username = self.pending_username
 
             write_audit(

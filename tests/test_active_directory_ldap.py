@@ -347,11 +347,16 @@ def test_connect_sin_cuenta_de_servicio_falla_explicito(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("transport", "expected_port", "expected_ssl"),
-    [("starttls", 389, False), ("ldaps", 636, True)],
+    ("transport", "expected_port", "expected_ssl", "expected_auto_bind"),
+    [
+        ("starttls", 389, False, "TLS_BEFORE_BIND"),
+        ("ldaps", 636, True, "NO_TLS"),
+    ],
 )
-def test_connect_elige_transporte(monkeypatch, transport, expected_port, expected_ssl):
-    """starttls usa 389 sin SSL directo; ldaps usa 636 con SSL directo."""
+def test_connect_elige_transporte(
+    monkeypatch, transport, expected_port, expected_ssl, expected_auto_bind
+):
+    """starttls negocia TLS antes del bind; ldaps usa SSL directo."""
     captured = {}
 
     def fake_server(host, **kwargs):
@@ -377,7 +382,10 @@ def test_connect_elige_transporte(monkeypatch, transport, expected_port, expecte
     assert captured["host"] == "DC.ejemplo"
     assert captured["port"] == expected_port
     assert captured["use_ssl"] is expected_ssl
-    assert captured["conn_kwargs"]["auto_bind"] is True
+    # auto_bind=True en ldap3 equivale a NO_TLS (bind en claro). Con
+    # StartTLS debe usarse TLS_BEFORE_BIND para que la sesión quede
+    # cifrada y AD permita escribir unicodePwd.
+    assert captured["conn_kwargs"]["auto_bind"] == expected_auto_bind
 
 
 def test_connect_transporte_invalido_falla(monkeypatch):

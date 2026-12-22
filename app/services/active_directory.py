@@ -1,6 +1,14 @@
 from datetime import datetime, timezone
 
-from ldap3 import ALL, MODIFY_REPLACE, Connection, Server, Tls
+from ldap3 import (
+    ALL,
+    AUTO_BIND_NO_TLS,
+    AUTO_BIND_TLS_BEFORE_BIND,
+    MODIFY_REPLACE,
+    Connection,
+    Server,
+    Tls,
+)
 from ldap3.core.exceptions import LDAPBindError, LDAPException
 
 from app.config import settings
@@ -63,6 +71,7 @@ def _connect() -> Connection:
             tls=tls,
             get_info=ALL,
         )
+        auto_bind = AUTO_BIND_NO_TLS
     elif transport == "starttls":
         server = Server(
             settings.ad_server,
@@ -71,6 +80,10 @@ def _connect() -> Connection:
             tls=tls,
             get_info=ALL,
         )
+        # auto_bind=True solo hace bind sin cifrar: para StartTLS hay que
+        # negociar el túnel TLS *antes* del bind. Sin esto la sesión queda
+        # en claro y AD rechaza escribir unicodePwd (WILL_NOT_PERFORM).
+        auto_bind = AUTO_BIND_TLS_BEFORE_BIND
     else:
         raise RuntimeError(
             "AD_LDAP_TRANSPORT inválido: usa 'starttls' (389) o 'ldaps' (636)."
@@ -81,12 +94,16 @@ def _connect() -> Connection:
             server,
             user=settings.ad_bind_user,
             password=settings.ad_bind_password,
-            auto_bind=True,
+            auto_bind=auto_bind,
             receive_timeout=_TIMEOUT_SECONDS,
         )
     except LDAPBindError as exc:
         raise RuntimeError(
             "No fue posible autenticar la cuenta de servicio en Active Directory."
+        ) from exc
+    except LDAPException as exc:
+        raise RuntimeError(
+            "No fue posible establecer una conexión cifrada con Active Directory."
         ) from exc
 
 
