@@ -15,6 +15,8 @@ class ApprovalResponse(BaseModel):
     rejected_by: str | None
     rejected_at: datetime | None
     completed_at: datetime | None
+    notified_at: datetime | None = None
+    notification_attempts: int = 0
     result: str | None
     created_at: datetime
     updated_at: datetime

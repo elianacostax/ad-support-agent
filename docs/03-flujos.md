@@ -66,11 +66,14 @@ stateDiagram-v2
 
 ```mermaid
 flowchart TD
-    W[Worker asyncio<br/>cada POLL_INTERVAL_SECONDS=15s] --> LP[list_pending<br/>status=PENDING por created_at]
+    W[Worker asyncio<br/>cada POLL_INTERVAL_SECONDS=15s] --> RETRY[_retry_unnotified_notifications<br/>terminales con notified_at NULL<br/>y notification_attempts < 5]
+    RETRY --> LP[list_pending_for_worker<br/>PENDING + APPROVED con graph_approval_id]
     LP -->|0 filas| FIN[Revisión terminada]
     LP -->|filas| CHK{graph_approval_id?}
     CHK -->|no| OMIT[Omitir + warning log]
-    CHK -->|sí| TOK{token Graph?}
+    CHK -->|sí| EST0{status}
+    EST0 -->|APPROVED| EXE
+    EST0 -->|PENDING| TOK{token Graph?}
     TOK -->|no| OMIT2[Omitir + warning log]
     TOK -->|sí| SYNC[sync_graph_approval<br/>GET approvalItems/id/responses]
 
@@ -104,7 +107,13 @@ flowchart TD
 
 Puntos clave:
 
-- El worker **solo** procesa `PENDING` con `graph_approval_id` y token Graph disponibles.
+- Al inicio de cada ciclo el worker reintenta notificaciones fallidas (`notified_at IS NULL`,
+  `notification_attempts < 5`, con `graph_approval_id`): cubre tanto fallos de Teams desde la
+  API como desde el propio worker. Las filas sin `graph_approval_id` (fallbacks directos) ya
+  respondieron en la conversación y no se reintentan.
+- El worker procesa `PENDING` y `APPROVED` con `graph_approval_id`: las `PENDING` se
+  sincronizan con Graph (requieren token); las `APPROVED` colgadas (p. ej. caída entre
+  aprobación y ejecución) se ejecutan sin necesitar token.
 - `asyncio.to_thread` evita bloquear el loop mientras corre el proceso síncrono.
 - Una excepción por solicitud **no detiene** el ciclo: se loguea y sigue con la siguiente.
 
@@ -131,8 +140,17 @@ Detalles importantes (fuente: `app/services/approval_worker.py`):
   resuelve desde `sys.modules["__main__"]` cuando el servicio arranca con
   `python -m app.main` (por eso **hay que usar `-m`**; un import normal crearia un segundo
   módulo con `_MAIN_LOOP=None` y caería al fallback `asyncio.run`).
-- Las APIs envuelven la notificación en `try/except`: **un fallo de Teams nunca bloquea
-  la API** (regresión cubierta por `tests/test_api_approvals.py`).
+- La API y el worker notifican mediante `notify_result_and_record` /
+  `notify_rejection_and_record` → `_notify_and_record`, que serializa por solicitud con un lock
+  en memoria, verifica `notified_at` antes de enviar (idempotencia) y registra cada intento
+  en `notification_attempts`/`notified_at`. Un fallo de Teams nunca rompe la API (regresión
+  cubierta por `tests/test_api_approvals.py`) y queda para el reintento del worker (máximo 5).
+- El envío usa la API pública del SDK: `teams_app.send(conversation_id, message,
+  service_url=...)`; `_notify_requester` resuelve `teams_app` y `_MAIN_LOOP` desde
+  `sys.modules["__main__"]`.
+- En reintentos, `_ensure_temp_password` recupera la contraseña temporal fija desde
+  `TEMP_PASSWORD` (solo si `action=PASSWORD_RESET`, `status=COMPLETED` y falta en memoria);
+  nunca se persiste en la BD.
 - Mensajes: `build_completion_message` incluye `Contraseña temporal: X. Debe cambiarla al
   iniciar sesión.` solo si `action=PASSWORD_RESET` **y** `status=COMPLETED` **y** hay
   `temp_password`; `build_rejection_message` indica tipo de solicitud y motivo.
@@ -155,6 +173,12 @@ flowchart TD
     ACC -->|UNLOCK_ACCOUNT| FB2[FAILED<br/>NUNCA restablecer contraseña]
 ```
 
+Lecturas de Graph (`app/services/teams_approval_service.py`): `get_approval_responses` pasa por
+`_get_with_retry`, que reintenta hasta 3 veces con backoff lineal (2 s × intento) ante errores
+transitorios (`RETRYABLE_STATUS_CODES = {408, 429, 500, 502, 503, 504}`) y excepciones de red.
+Tras agotar intentos devuelve la última respuesta transitoria (para conservar el `HTTP <código>`
+en el error) o lanza `RuntimeError` si todos los intentos fueron fallos de red.
+
 ## 6. Flujo completo del reset de contraseña (resumen)
 
 ```
@@ -164,9 +188,11 @@ flowchart TD
 4. create_request → fila PENDING en BD
 5. Aprobación en Teams/Graph (con reintentos) → graph_approval_id
 6. (Si falla Teams) fallback: reset directo → COMPLETED + notificación inmediata
-7. Aprobador acciona en Teams (tarjeta de aprobación de Graph)
-8. Worker (≤15 s) detecta APPROVED → ejecuta reset en AD
-      • contraseña temporal fija `Temporal$2026*`
-      • ChangePasswordAtLogon = true (cambio obligatorio al primer inicio)
-9. write_audit + mensaje en Teams: resultado + contraseña temporal + "debe cambiarla"
+7. Aprobador acciona en Teams (tarjeta de aprobación de Graph) o lo hace un analista por la API
+8. Worker (≤15 s) sincroniza Graph (`PENDING → APPROVED/REJECTED` atómico) y ejecuta una sola vez
+       • reset de contraseña temporal fija `Temporal$2026*` y `ChangePasswordAtLogon = true`
+         (o desbloqueo con verificación posterior); lock por solicitud + idempotencia
+9. write_audit + notificación proactiva en Teams (`teams_app.send`): resultado + contraseña
+   temporal + "debe cambiarla"; si Teams falla, `notified_at` queda NULL y el worker reintenta
+   en los siguientes ciclos (hasta 5 intentos)
 ```

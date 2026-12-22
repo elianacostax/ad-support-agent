@@ -281,15 +281,58 @@ class TeamsApprovalService:
             "dentro del tiempo esperado."
         )
 
+    def _get_with_retry(
+        self,
+        url: str,
+        *,
+        params: dict | None = None,
+        max_attempts: int = 3,
+        delay_seconds: float = 2.0,
+    ):
+        """
+        GET a Graph con reintentos ante errores transitorios
+        (408/429/5xx) o de red.
+        """
+        last_response = None
+        last_error: Exception | None = None
+
+        for attempt in range(max_attempts):
+            if attempt:
+                time.sleep(delay_seconds * attempt)
+
+            try:
+                response = requests.get(
+                    url,
+                    headers=self._headers(),
+                    params=params,
+                    timeout=30,
+                )
+            except requests.RequestException as exc:
+                last_error = exc
+                continue
+
+            if response.status_code in RETRYABLE_STATUS_CODES:
+                last_response = response
+                last_error = None
+                continue
+
+            return response
+
+        if last_response is not None:
+            return last_response
+
+        raise RuntimeError(
+            "No fue posible contactar Microsoft Graph tras "
+            f"{max_attempts} intentos: {last_error}"
+        )
+
     def get_approval_responses(
         self,
         approval_id: str,
     ) -> dict:
-        response = requests.get(
+        response = self._get_with_retry(
             f"{GRAPH_BETA_URL}/solutions/approval/"
-            f"approvalItems/{approval_id}/responses",
-            headers=self._headers(),
-            timeout=30,
+            f"approvalItems/{approval_id}/responses"
         )
 
         if not response.ok:
@@ -299,7 +342,13 @@ class TeamsApprovalService:
                 f"{response.text}"
             )
 
-        return response.json()
+        try:
+            return response.json()
+        except ValueError as exc:
+            raise RuntimeError(
+                "Microsoft Graph devolvió una respuesta inválida "
+                "al consultar las respuestas de la aprobación."
+            ) from exc
 
     def get_approval_result(
         self,

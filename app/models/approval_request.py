@@ -91,6 +91,20 @@ class ApprovalRequest(Base):
         nullable=True,
     )
 
+    # Control de notificación proactiva al solicitante. Si Teams falla,
+    # el worker reintenta mientras notification_attempts < máximo.
+    notified_at: Mapped[datetime | None] = mapped_column(
+        DateTime,
+        nullable=True,
+    )
+
+    notification_attempts: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default="0",
+    )
+
     result: Mapped[str | None] = mapped_column(
         Text,
         nullable=True,

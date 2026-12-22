@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, Path
 
 from app.auth import verify_api_key
@@ -9,10 +11,12 @@ from app.schemas.approval import (
 )
 from app.services.approval_service import ApprovalService
 from app.services.approval_worker import (
-    notify_requester_rejection,
-    notify_requester_result,
+    notify_rejection_and_record,
+    notify_result_and_record,
 )
 from app.services.authorization import is_ad_approver
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(
     prefix="/api/v1/approvals",
@@ -62,11 +66,17 @@ def approve(
             )
 
             # Se informa al solicitante en Teams del resultado,
-            # incluyendo la contraseña temporal cuando aplica.
+            # incluyendo la contraseña temporal cuando aplica. El
+            # intento queda registrado para que el worker lo reintente
+            # si Teams falla.
             try:
-                notify_requester_result(result)
+                notify_result_and_record(service, result)
             except Exception:
-                pass  # La notificación no debe bloquear la API.
+                logger.exception(
+                    "No fue posible notificar el resultado de la "
+                    "solicitud #%s.",
+                    getattr(result, "id", request_id),
+                )
 
             return result
 
@@ -119,11 +129,16 @@ def reject(
                 reason=request.reason,
             )
 
-            # Se informa al solicitante del rechazo.
+            # Se informa al solicitante del rechazo y se registra el
+            # intento para reintentarlo si Teams falla.
             try:
-                notify_requester_rejection(rejected)
+                notify_rejection_and_record(service, rejected)
             except Exception:
-                pass  # La notificación no debe bloquear la API.
+                logger.exception(
+                    "No fue posible notificar el rechazo de la "
+                    "solicitud #%s.",
+                    getattr(rejected, "id", request_id),
+                )
 
             return rejected
 

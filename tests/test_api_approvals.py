@@ -98,7 +98,10 @@ def test_approve_ejecuta_y_notifica(monkeypatch):
     executed = executed_approval()
 
     with patch.object(approvals_module, "ApprovalService") as MockSvc, \
-         patch.object(approvals_module, "notify_requester_result") as MockNotify:
+         patch.object(
+             approvals_module,
+             "notify_result_and_record",
+         ) as MockNotify:
         MockSvc.return_value.approve_request.return_value = SimpleNamespace(id=42)
         MockSvc.return_value.execute_approved_request.return_value = executed
 
@@ -115,7 +118,10 @@ def test_approve_ejecuta_y_notifica(monkeypatch):
     MockSvc.return_value.execute_approved_request.assert_called_once_with(
         request_id=42,
     )
-    MockNotify.assert_called_once_with(executed)
+    MockNotify.assert_called_once_with(
+        MockSvc.return_value,
+        executed,
+    )
 
 
 def test_approve_notificacion_fallida_no_rompe_la_api(monkeypatch):
@@ -127,7 +133,7 @@ def test_approve_notificacion_fallida_no_rompe_la_api(monkeypatch):
     with patch.object(approvals_module, "ApprovalService") as MockSvc, \
          patch.object(
              approvals_module,
-             "notify_requester_result",
+             "notify_result_and_record",
              side_effect=RuntimeError("Graph caído"),
          ):
         MockSvc.return_value.approve_request.return_value = SimpleNamespace(id=42)
@@ -205,7 +211,7 @@ def test_reject_notifica_al_solicitante(monkeypatch):
     with patch.object(approvals_module, "ApprovalService") as MockSvc, \
          patch.object(
              approvals_module,
-             "notify_requester_rejection",
+             "notify_rejection_and_record",
          ) as MockNotify:
         MockSvc.return_value.reject_request.return_value = rejected
 
@@ -223,7 +229,10 @@ def test_reject_notifica_al_solicitante(monkeypatch):
         rejected_by="analista1",
         reason="No autorizado",
     )
-    MockNotify.assert_called_once_with(rejected)
+    MockNotify.assert_called_once_with(
+        MockSvc.return_value,
+        rejected,
+    )
 
 
 def test_reject_notificacion_fallida_no_rompe_la_api(monkeypatch):
@@ -235,7 +244,7 @@ def test_reject_notificacion_fallida_no_rompe_la_api(monkeypatch):
     with patch.object(approvals_module, "ApprovalService") as MockSvc, \
          patch.object(
              approvals_module,
-             "notify_requester_rejection",
+             "notify_rejection_and_record",
              side_effect=RuntimeError("Graph caído"),
          ):
         MockSvc.return_value.reject_request.return_value = rejected

@@ -3,8 +3,8 @@
 **Motor:** SQLite con archivo `ad_support.db` en la raíz del proyecto.
 **URL:** `sqlite:///<raíz>/ad_support.db` (`app/db/database.py`).
 **Acceso:** SQLAlchemy 2.x con `SessionLocal()` por operación y `check_same_thread=False`.
-**Migraciones:** Alembic (cadena verificada con `alembic history`/`current` el 2026-10-09:
-la base está en el **head** `fab551fff4d9`).
+**Migraciones:** Alembic (cadena verificada con `alembic history`/`current` el 2026-12-22:
+la base está en el **head** `a7c2e9b4d1f0`).
 
 > SQLite es adecuado para el volumen actual (una instancia, decenas de solicitudes).
 > Si se escala a varias instancias o concurrencia alta, migrar a PostgreSQL.
@@ -33,6 +33,8 @@ CREATE TABLE approval_requests (
     approval_comments         TEXT,           -- añadida (migración 25b88d2d28a4)
     conversation_id           VARCHAR(500),   -- añadidas (migración fab551fff4d9)
     conversation_service_url  VARCHAR(500),
+    notified_at               DATETIME,       -- añadidas (migración a7c2e9b4d1f0)
+    notification_attempts     INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (id)
 );
 ```
@@ -59,6 +61,12 @@ CREATE TABLE approval_requests (
 | `approval_comments` | TEXT | sí | Comentario del aprobador (respuesta de Graph o motivo del rechazo por API) |
 | `conversation_id` | VARCHAR(500) | sí | Conversación de Teams para notificar al solicitante |
 | `conversation_service_url` | VARCHAR(500) | sí | `service_url` de Teams para enviar la notificación |
+| `notified_at` | DATETIME | sí | Momento en que la notificación proactiva al solicitante se envió correctamente; `NULL` = pendiente de envío/reintento |
+| `notification_attempts` | INTEGER NOT NULL | no | Intentos de notificación realizados (default `0`); máximo `MAX_NOTIFICATION_ATTEMPTS = 5` |
+
+La migración `a7c2e9b4d1f0` marca `notified_at` en las filas históricas `COMPLETED`,
+`FAILED` y `REJECTED` para no reenviar notificaciones antiguas. Las filas `APPROVED`
+se dejan con `notified_at = NULL`: el worker aún debe ejecutarlas y notificar el resultado.
 
 **Nota sobre `temp_password`:** la contraseña temporal **no es una columna**. Se entrega en
 memoria como atributo transitorio `approval.__dict__["temp_password"]` (solo existe durante
@@ -94,10 +102,17 @@ stateDiagram-v2
 
 Reglas de transición (fuente: `app/services/approval_service.py`):
 
-- `approve_request` / `reject_request` exigen `status == 'PENDING'` (si no → `ValueError` → HTTP 409).
-- `sync_graph_approval` solo consulta Graph si el estado es `PENDING`, `APPROVED` o `REJECTED`;
-  cualquier otro estado se devuelve sin tocar.
-- `execute_approved_request` exige `status == 'APPROVED'` (si no → HTTP 409).
+- `approve_request` / `reject_request` exigen `status == 'PENDING'` (si no → `ValueError` → HTTP 409)
+  y usan `UPDATE ... WHERE status='PENDING'` atómico para no pisar una decisión concurrente.
+- `sync_graph_approval` solo consulta Graph si el estado es `PENDING`; un estado local
+  `APPROVED`/`REJECTED` es una decisión tomada y no se sobrescribe con lecturas de Graph.
+  La transición `PENDING → APPROVED/REJECTED` también es un `UPDATE` condicional.
+- `execute_approved_request` exige `status == 'APPROVED'`, serializa por solicitud con un lock
+  en memoria y es idempotente: si la fila ya está `COMPLETED`/`FAILED`, devuelve el resultado
+  sin volver a tocar AD.
+- Notificación al solicitante: API y worker registran cada intento en
+  `notification_attempts`/`notified_at`; un fallo de Teams no rompe la API y el worker lo
+  reintenta mientras `notification_attempts < 5`.
 
 ## 3. Distribución actual de datos (2026-10-13)
 
@@ -110,8 +125,9 @@ Reglas de transición (fuente: `app/services/approval_service.py`):
 | APPROVED | UNLOCK_ACCOUNT | 2 *(filas históricas de pruebas antiguas, sin ejecutar)* |
 | **Total** | | **30** |
 
-> Las 2 filas `APPROVED` sin ejecutar son el único estado "colgado" posible: el worker no
-> las retoma (solo procesa `PENDING`). Ver runbook 5.2 en
+> Las 2 filas `APPROVED` sin ejecutar son históricas y **no tienen `graph_approval_id`**:
+> el worker solo ejecuta `APPROVED` que sí lo tengan, por lo que estas filas no se
+> procesan automáticamente. Ver runbook 5.2 en
 > [05-configuracion-y-operacion.md](05-configuracion-y-operacion.md).
 
 ## 4. Migraciones Alembic
@@ -119,10 +135,10 @@ Reglas de transición (fuente: `app/services/approval_service.py`):
 Cadena completa (verificada con `alembic history`):
 
 ```
-<base> ──▶ 4d1e5b808835 ──▶ 5ed15e91cda2 ──▶ 25b88d2d28a4 ──▶ fab551fff4d9 (head, actual)
-          create_approval  add_graph_       add_approval_     add_conversation_id
-          _requests        approval_id      comments          + _service_url
-          (+ 3 índices)    (+ 1 índice)                         (batch mode)
+<base> ──▶ 4d1e5b808835 ──▶ 5ed15e91cda2 ──▶ 25b88d2d28a4 ──▶ fab551fff4d9 ──▶ a7c2e9b4d1f0 (head)
+          create_approval  add_graph_       add_approval_     add_conversation_id  add_notification_
+          _requests        approval_id      comments          + _service_url       tracking
+          (+ 3 índices)    (+ 1 índice)                         (batch mode)         (batch mode)
 ```
 
 | Revisión | Cambio |
@@ -131,6 +147,7 @@ Cadena completa (verificada con `alembic history`):
 | `5ed15e91cda2` | `add_column graph_approval_id` + índice |
 | `25b88d2d28a4` | `add_column approval_comments` |
 | `fab551fff4d9` | `add_column conversation_id`, `conversation_service_url` (batch, necesario en SQLite) |
+| `a7c2e9b4d1f0` | `add_column notified_at`, `notification_attempts` + backfill de `notified_at` en estados terminales históricos |
 
 ### Comandos
 

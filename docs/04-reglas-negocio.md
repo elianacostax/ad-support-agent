@@ -118,8 +118,11 @@ Interpretación de respuestas (`get_approval_result`): última respuesta del `ap
 `Approve` → `APPROVED`, `Reject` → `REJECTED`, vacío/otro → `PENDING`; `approved_by` = OID
 del aprobador; `comments` → `approval_comments`.
 
-Reintentos: `408/429/5xx` en el POST, polling de la operación con reintentos, y
-recuperación del ID por búsqueda de `Solicitud interna: #N`.
+Reintentos: `408/429/5xx` en el POST de creación, polling de la operación con reintentos,
+recuperación del ID por búsqueda de `Solicitud interna: #N`, y
+`408/429/5xx`/red en el GET de `responses` (`_get_with_retry`, 3 intentos con backoff).
+La notificación proactiva al solicitante también se reintenta: cada intento se registra en
+`notification_attempts`/`notified_at` (máximo 5) y el worker retoma las pendientes.
 
 ## 8. Contraseña temporal
 

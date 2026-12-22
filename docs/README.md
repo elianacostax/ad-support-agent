@@ -5,7 +5,7 @@
 | # | Documento | Contenido |
 |---|---|---|
 | 1 | [01-arquitectura.md](01-arquitectura.md) | Stack, componentes, estructura de carpetas, mapa de módulos y modelo de seguridad |
-| 2 | [02-base-de-datos.md](02-base-de-datos.md) | Tabla `approval_requests` (18 columnas), 4 índices, cadena Alembic, máquina de estados |
+| 2 | [02-base-de-datos.md](02-base-de-datos.md) | Tabla `approval_requests` (20 columnas), 4 índices, cadena Alembic, máquina de estados |
 | 3 | [03-flujos.md](03-flujos.md) | Diagramas Mermaid: conversación, aprobación Graph, worker de 15 s, notificaciones |
 | 4 | [04-reglas-negocio.md](04-reglas-negocio.md) | Intenciones, extracción de usuario, roles/aprobadores, validaciones AD, timeouts, catálogo de mensajes y auditoría |
 | 5 | [05-configuracion-y-operacion.md](05-configuracion-y-operacion.md) | Variables de entorno, comandos, pruebas, gestión del servicio, runbook de incidentes |

@@ -156,20 +156,38 @@ Síntoma: el usuario no recibe notificación y el worker loguea
 3. **Con `graph_approval_id` pero sin token**: verificar `APPROVAL_ACCOUNT*` en `.env` y
    probar el login con `scripts/service_account_login.py`.
 4. Con token OK, el worker la tomará solo en el próximo ciclo (≤ 15 s).
+5. Filas `APPROVED` con `graph_approval_id` que queden colgadas (p. ej. caída tras aprobar):
+   el worker las ejecuta solo en el próximo ciclo aunque no haya token Graph.
 
-### 5.3 Graph/Teams devuelve errores
+### 5.3 Notificación al solicitante fallida
+
+Síntoma: la solicitud quedó `COMPLETED`/`FAILED`/`REJECTED` pero el usuario no recibió el mensaje.
+El worker reintenta mientras `notified_at IS NULL` y `notification_attempts < 5`. Para revisar:
+
+```sql
+SELECT id, status, notified_at, notification_attempts, conversation_id
+FROM approval_requests
+WHERE notified_at IS NULL AND notification_attempts < 5 AND graph_approval_id IS NOT NULL;
+```
+
+Si `notification_attempts >= 5`, la conversación de Teams probablemente es inválida/eliminada;
+revisar `conversation_id`/`conversation_service_url` o notificar manualmente.
+
+### 5.4 Graph/Teams devuelve errores
 
 - `429/5xx` en creación: los reintentos y la búsqueda por `Solicitud interna: #N` ya cubren
   la mayoría; si persiste, revisar cuota/cuenta técnica.
+- `408/429/5xx` al consultar respuestas en Graph: `get_approval_responses` reintenta 3 veces
+  con backoff; si persiste, se reintenta en el siguiente ciclo del worker.
 - Aprobación creada pero sin ID: `_find_approval_by_request_id` la recupera por descripción.
 
-### 5.4 Reset falla en AD
+### 5.5 Reset falla en AD
 
 - Causa típica: controlador AD inaccesible o cuenta deshabilitada → status `FAILED` con el
   detalle en `result`. La fila es la fuente de verdad; verificar con
   `scripts/debug_graph_approvals.py` (consulta Graph) o PowerShell `Get-ADUser`.
 
-### 5.5 Auditoría / cumplimiento
+### 5.6 Auditoría / cumplimiento
 
 - Historial de acciones: `logs/audit.jsonl` (filtros por `session_id`, `username`, `result`).
 - Historial de solicitudes: tabla `approval_requests` (comentarios del aprobador incluidos).

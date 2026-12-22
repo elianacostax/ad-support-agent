@@ -34,6 +34,10 @@ class _Entry:
         self.lockoutTime = _Attr(lockout)
         self.pwdLastSet = _Attr(pwd)
         self.entry_dn = f"CN={sam},OU=T,{_BASE_DN}"
+        self.distinguishedName = _Attr(self.entry_dn)
+        self.userPrincipalName = _Attr(None)
+        self.displayName = _Attr(None)
+        self.mail = _Attr(None)
 
 
 class _FakeConn:
@@ -48,7 +52,7 @@ class _FakeConn:
         self.bound = True
         self.result = {"description": "success"}
 
-    def search(self, *, search_base, search_filter, attributes):
+    def search(self, *, search_base, search_filter, attributes, **kwargs):
         self.search_calls.append((search_base, search_filter))
         return True
 
@@ -408,10 +412,10 @@ def test_list_locked_devuelve_solo_bloqueadas_habilitadas(patch_conn):
     ahora = _FILETIME_EPOCH
     bloqueada = _FILETIME_EPOCH.replace(year=2026)
 
+    # El servidor LDAP ya aplica el filtro; el fake devuelve sólo la
+    # entrada que AD entregaría como coincidencia.
     entradas = [
-        _Entry(sam="sacosta", uac=_UAC_NORMAL, lockout=bloqueada),   # HABILITADA + BLOQUEADA -> incluir
-        _Entry(sam="inactivo", uac=_UAC_DISABLED, lockout=bloqueada), # DESHABILITADA + BLOQUEADA -> excluir
-        _Entry(sam="sana", uac=_UAC_NORMAL, lockout=ahora),           # HABILITADA + SIN BLOQUEO -> excluir
+        _Entry(sam="sacosta", uac=_UAC_NORMAL, lockout=bloqueada),
     ]
     conn = patch_conn(_FakeConn(entradas))
 
@@ -420,7 +424,7 @@ def test_list_locked_devuelve_solo_bloqueadas_habilitadas(patch_conn):
     usernames = {u["username"] for u in resultado}
     assert usernames == {"sacosta"}
 
-    # El filtro LDAP debe contener la regla de bit AND y lockoutTime>=1
+    # El filtro LDAP debe ser el que excluye deshabilitadas y no bloqueadas
     filtro = conn.search_calls[0][1]
     assert "1.2.840.113556.1.4.803" in filtro
     assert "lockoutTime>=1" in filtro
@@ -428,10 +432,8 @@ def test_list_locked_devuelve_solo_bloqueadas_habilitadas(patch_conn):
 
 
 def test_list_locked_devuelve_lista_vacia_sin_coincidencias(patch_conn):
-    """Si no hay cuentas bloqueadas y habilitadas, devuelve [] sin fallar."""
-    conn = patch_conn(_FakeConn([
-        _Entry(sam="sana", uac=_UAC_NORMAL, lockout=_FILETIME_EPOCH),
-    ]))
+    """Si el filtro LDAP no devuelve entradas, devuelve [] sin fallar."""
+    conn = patch_conn(_FakeConn([]))
 
     assert ad.list_locked_enabled_users() == []
     assert conn.bound is False
