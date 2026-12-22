@@ -79,7 +79,7 @@ ad-support-agent/
 │   └── services/
 │       ├── intent.py           # detect_intent + extract_username + stopwords
 │       ├── agent.py            # ADSupportAgent: máquina de estados de la conversación
-│       ├── approval_service.py # CRUD + fallback + sync Graph + ejecución
+│       ├── approval_service.py # CRUD + sync Graph + ejecución (fallo cerrado)
 │       ├── approval_worker.py  # Worker 15 s + constructores de mensajes + notificación
 │       ├── teams_approval_service.py # Cliente Graph approvalItems (con reintentos)
 │       ├── active_directory.py # get_user / reset_user_password / unlock_user (PowerShell)
@@ -111,7 +111,7 @@ main.handle_teams_message
         ├─▶ microsoft_auth.acquire_approval_token     (token Graph)
         └─▶ ApprovalService.create_request
               ├─▶ TeamsApprovalService.create_unlock_approval  (Graph beta, con reintentos)
-              └─▶ [fallback] active_directory.reset_user_password (solo PASSWORD_RESET)
+              └─▶ [si falla] fila FAILED, sin ejecutar AD (fallo cerrado)
 
 approval_worker (cada 15 s, asyncio.to_thread)
   └─▶ ApprovalService.list_pending

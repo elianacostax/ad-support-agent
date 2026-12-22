@@ -49,7 +49,7 @@ stateDiagram-v2
     EsperandoUsuario --> [*] : "no" → Solicitud cancelada
     EsperandoUsuario --> EsperandoUsuario : "si" → sigue preguntando
 
-    PideConfirmacion --> [*] : "si" → crea solicitud (PENDING o COMPLETED fallback)
+    PideConfirmacion --> [*] : "si" → crea solicitud PENDING (o FAILED si falla Graph)
     PideConfirmacion --> [*] : "no" → Solicitud cancelada
     PideConfirmacion --> EsperandoUsuario : mensaje no reconocido (repite)
 
@@ -162,15 +162,13 @@ flowchart TD
     P[POST /solutions/approval/approvalItems<br/>approvalType=basic, approvers=grupo] --> R{_post_with_retry<br/>408/429/5xx → reintento}
     R -->|HTTP 200/201 con id| ID[ID devuelto directo]
     R -->|HTTP 202 + Location| OP[_resolve_operation<br/>polling con reintentos]
-    R -->|error definitivo| FALLO[RuntimeError → fallback]
+    R -->|error definitivo| FALLO[RuntimeError]
     OP -->|resuelve| ID
     OP -->|siempre 5xx| BUSQ[_find_approval_by_request_id<br/>busca 'Solicitud interna: #N']
     BUSQ -->|encuentra| ID
     BUSQ -->|no| FALLO
     ID --> OK[graph_approval_id guardado en BD]
-    FALLO --> ACC{action}
-    ACC -->|PASSWORD_RESET| FB1[fallback: reset directo en AD<br/>→ COMPLETED + temp]
-    ACC -->|UNLOCK_ACCOUNT| FB2[FAILED<br/>NUNCA restablecer contraseña]
+    FALLO --> FB[FAILED<br/>sin ejecutar AD<br/>fallo cerrado]
 ```
 
 Lecturas de Graph (`app/services/teams_approval_service.py`): `get_approval_responses` pasa por
@@ -187,7 +185,7 @@ en el error) o lanza `RuntimeError` si todos los intentos fueron fallos de red.
 3. Confirmación "sí" (o timeout 2 min → cancela)
 4. create_request → fila PENDING en BD
 5. Aprobación en Teams/Graph (con reintentos) → graph_approval_id
-6. (Si falla Teams) fallback: reset directo → COMPLETED + notificación inmediata
+6. (Si falla Teams) la solicitud queda FAILED y no se ejecuta ninguna acción en AD
 7. Aprobador acciona en Teams (tarjeta de aprobación de Graph) o lo hace un analista por la API
 8. Worker (≤15 s) sincroniza Graph (`PENDING → APPROVED/REJECTED` atómico) y ejecuta una sola vez
        • reset de contraseña temporal fija `Temporal$2026*` y `ChangePasswordAtLogon = true`

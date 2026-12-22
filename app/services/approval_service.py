@@ -100,66 +100,12 @@ class ApprovalService:
         """
         Maneja el fallo al crear la aprobación en Teams.
 
-        - Para PASSWORD_RESET se intenta, como último recurso,
-          restablecer la contraseña directamente en AD y se
-          devuelve la solicitud COMPLETED con la contraseña
-          temporal.
-        - Para UNLOCK_ACCOUNT NO se ejecuta ninguna acción sobre
-          AD: la solicitud queda FAILED.
+        La aprobación es obligatoria para cualquier acción sobre AD
+        (desbloqueo o restablecimiento de contraseña): si no se puede
+        crear en Teams/Graph, la solicitud queda FAILED y NO se ejecuta
+        ninguna modificación en Active Directory.
         """
-        fallback_error: Exception | None = None
-
-        if action == "PASSWORD_RESET":
-            try:
-                reset_result = reset_user_password(ad_username)
-
-                if reset_result.get("reset"):
-                    approval.status = "COMPLETED"
-                    approval.result = (
-                        f"Se restableció la contraseña de "
-                        f"'{ad_username}'. Debe cambiarla al "
-                        f"iniciar sesión."
-                    )
-                    approval.completed_at = datetime.now(
-                        timezone.utc
-                    )
-
-                    self.db.commit()
-                    self.db.refresh(approval)
-
-                    approval.__dict__["temp_password"] = (
-                        reset_result.get("temp_password")
-                    )
-
-                    return approval
-
-                fallback_error = RuntimeError(
-                    reset_result.get(
-                        "reason",
-                        "No fue posible restablecer la contraseña.",
-                    )
-                )
-
-            except Exception as exc:
-                fallback_error = exc
-
         approval.status = "FAILED"
-
-        if fallback_error is not None:
-            approval.result = (
-                f"No fue posible crear la aprobación en Microsoft "
-                f"Teams: {error}. El restablecimiento directo "
-                f"también falló: {fallback_error}"
-            )
-
-            self.db.commit()
-            self.db.refresh(approval)
-
-            raise RuntimeError(
-                "No fue posible crear la aprobación en Microsoft "
-                "Teams ni restablecer la contraseña directamente."
-            ) from error
-
         approval.result = (
             f"No fue posible crear la aprobación en Microsoft "
             f"Teams: {error}"
@@ -594,6 +540,29 @@ class ApprovalService:
                     raise RuntimeError(
                         "Active Directory no confirmó "
                         "el desbloqueo."
+                    )
+
+                if not unlock_result.get("unlocked"):
+                    reason = unlock_result.get("reason")
+
+                    if reason == "ACCOUNT_NOT_LOCKED":
+                        approval.status = "COMPLETED"
+                        approval.result = (
+                            f"La cuenta '{username}' ya estaba "
+                            "desbloqueada."
+                        )
+                        approval.completed_at = datetime.now(
+                            timezone.utc
+                        )
+
+                        self.db.commit()
+                        self.db.refresh(approval)
+
+                        return approval
+
+                    raise RuntimeError(
+                        "Active Directory no confirmó el desbloqueo"
+                        + (f" ({reason})." if reason else ".")
                     )
 
                 updated_user = get_user(username)

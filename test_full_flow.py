@@ -142,9 +142,9 @@ with patch("app.services.agent.get_user", return_value=ENABLED_USER), \
 
 
 # ============================================================
-# 3) Flujo: sin token Graph -> restablecimiento directo (fallback)
+# 3) Flujo: sin token Graph -> fallo cerrado (sin tocar AD)
 # ============================================================
-print("\n=== 3) Flujo: fallo Teams -> restablecimiento directo con temporal ===")
+print("\n=== 3) Flujo: fallo Teams -> no restablece contraseña ===")
 
 with patch("app.services.agent.get_user", return_value=ENABLED_USER), \
      patch("app.services.agent.acquire_approval_token", return_value=None), \
@@ -164,16 +164,14 @@ with patch("app.services.agent.get_user", return_value=ENABLED_USER), \
 
     check("paso 1: usuario extraído del mismo mensaje",
           "¿Deseas solicitar" in r1, r1)
-    check("paso 2: confirma cambio con contraseña temporal",
-          "Contraseña temporal: \"Temp#123abcXYZ\"" in r2, r2)
-    check("paso 2: indica que debe cambiarla",
-          "cambiarla al iniciar sesión" in r2, r2)
-    check("paso 2: confirma que fue restablecida",
-          "fue restablecida" in r2, r2)
-    check("fallback: se llamó reset_user_password", MockReset.called)
+    check("paso 2: informa fallo de aprobación (fail-closed)",
+          "no fue posible crear la aprobación" in r2.lower(), r2)
+    check("paso 2: no entrega contraseña temporal",
+          "Contraseña temporal" not in r2, r2)
+    check("fallback: NO se llamó reset_user_password", not MockReset.called)
 
     approval = get_last_approval("test-flow-req2")
-    check("BD: solicitud COMPLETED", approval and approval.status == "COMPLETED",
+    check("BD: solicitud FAILED", approval and approval.status == "FAILED",
           approval.status if approval else "sin fila")
     check("BD: acción PASSWORD_RESET",
           approval and approval.action == "PASSWORD_RESET",

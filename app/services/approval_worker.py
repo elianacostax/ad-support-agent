@@ -374,7 +374,22 @@ def _process_approval(
     initial_status = approval.status
 
     if initial_status == "PENDING":
-        token_result = acquire_approval_token()
+        try:
+            token_result = acquire_approval_token()
+        except Exception as exc:
+            logger.exception(
+                "No fue posible obtener token Graph para la solicitud #%s.",
+                approval.id,
+            )
+
+            print(
+                f"[APPROVAL WORKER] "
+                f"Solicitud #{approval.id} omitida: "
+                f"error obteniendo token Graph ({exc}).",
+                flush=True,
+            )
+
+            return
 
         access_token = (
             token_result.get("access_token")

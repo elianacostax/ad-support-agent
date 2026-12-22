@@ -150,9 +150,10 @@ Síntoma: el usuario no recibe notificación y el worker loguea
 `no tiene graph_approval_id. Se omite.`
 
 1. Buscar la fila: `SELECT id, status, graph_approval_id, action FROM approval_requests WHERE status='PENDING';`
-2. **Sin `graph_approval_id`** (falló Graph): para `PASSWORD_RESET` se puede ejecutar un
-   reset manual con `scripts/debug_execute_request.py`; para `UNLOCK_ACCOUNT`, desbloquear
-   manualmente con la cuenta de servicio y cerrar la fila.
+2. **Sin `graph_approval_id`** (falló Graph): la fila queda `FAILED` y no se ejecutó AD.
+   Para reintentar, el usuario debe crear una solicitud nueva cuando Graph/token estén disponibles.
+   Si quedó una fila `PENDING` huérfana por una caída del proceso, revisar los logs y cerrarla
+   como `FAILED` tras verificar en Teams/Graph que no existe aprobación activa.
 3. **Con `graph_approval_id` pero sin token**: verificar `APPROVAL_ACCOUNT*` en `.env` y
    probar el login con `scripts/service_account_login.py`.
 4. Con token OK, el worker la tomará solo en el próximo ciclo (≤ 15 s).

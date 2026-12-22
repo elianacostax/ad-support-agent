@@ -652,3 +652,91 @@ def test_get_approval_result_aprobada():
     assert result["status"] == "APPROVED"
     assert result["approved_by"] == "approver-1"
     assert result["comments"] == "Autorizado"
+
+
+# ============================================================
+# Creación de solicitudes: la aprobación es obligatoria (fallo cerrado)
+# ============================================================
+
+@pytest.mark.parametrize(
+    "action",
+    ["PASSWORD_RESET", "UNLOCK_ACCOUNT"],
+)
+def test_create_request_sin_token_queda_failed_sin_tocar_ad(
+    session_factory,
+    monkeypatch,
+    action,
+):
+    monkeypatch.setattr(
+        approval_service_module,
+        "reset_user_password",
+        lambda username: pytest.fail(
+            "No debe restablecer contraseña sin aprobación"
+        ),
+    )
+    monkeypatch.setattr(
+        approval_service_module,
+        "unlock_user",
+        lambda username: pytest.fail(
+            "No debe desbloquear sin aprobación"
+        ),
+    )
+
+    with session_factory() as db:
+        service = ApprovalService(db)
+
+        with pytest.raises(RuntimeError) as exc:
+            service.create_request(
+                requester_id="requester-1",
+                ad_username="susuga",
+                action=action,
+                graph_access_token=None,
+            )
+
+        assert "No fue posible crear la aprobación" in str(exc.value)
+
+        row = db.query(ApprovalRequest).one()
+        assert row.status == "FAILED"
+        assert row.graph_approval_id is None
+        assert "No fue posible crear la aprobación" in row.result
+
+
+def test_create_request_error_de_graph_queda_failed_sin_tocar_ad(
+    session_factory,
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        approval_service_module,
+        "reset_user_password",
+        lambda username: pytest.fail(
+            "No debe restablecer contraseña sin aprobación"
+        ),
+    )
+
+    class FailingTeamsApproval:
+        def __init__(self, token):
+            self.token = token
+
+        def create_unlock_approval(self, **kwargs):
+            raise RuntimeError("Graph no disponible")
+
+    monkeypatch.setattr(
+        approval_service_module,
+        "TeamsApprovalService",
+        FailingTeamsApproval,
+    )
+
+    with session_factory() as db:
+        service = ApprovalService(db)
+
+        with pytest.raises(RuntimeError):
+            service.create_request(
+                requester_id="requester-1",
+                ad_username="susuga",
+                action="PASSWORD_RESET",
+                graph_access_token="token",
+            )
+
+        row = db.query(ApprovalRequest).one()
+        assert row.status == "FAILED"
+        assert row.graph_approval_id is None

@@ -82,3 +82,36 @@ def test_flujo_completo_con_clave_y_confirmacion_natural():
     assert "solicitud: 101" in reply
     assert "¿Necesitas algo más?" in reply
     assert agent.pending_action is None
+
+
+def test_error_obteniendo_token_no_impide_fallar_cerrado():
+    agent = build_agent()
+
+    with patch("app.services.agent.get_user", return_value=ENABLED_USER):
+        reply = agent.process("cambiar contraseña de susuga")
+
+    assert "¿Deseas solicitar el restablecimiento" in reply
+
+    with patch(
+        "app.services.agent.acquire_approval_token",
+        side_effect=RuntimeError("ROPC rechazado"),
+    ), patch("app.services.agent.SessionLocal"), patch(
+        "app.services.agent.ApprovalService"
+    ) as service_cls, patch("app.services.agent.write_audit"), patch(
+        "app.services.conversation_store.get_conversation",
+        return_value=None,
+    ):
+        service_cls.return_value.create_request.side_effect = RuntimeError(
+            "No fue posible crear la aprobación en Microsoft Teams."
+        )
+
+        reply = agent.process("sí")
+
+    assert "No fue posible crear la aprobación" in reply
+    assert "Contraseña temporal" not in reply
+    assert (
+        service_cls.return_value.create_request.call_args.kwargs[
+            "graph_access_token"
+        ]
+        is None
+    )

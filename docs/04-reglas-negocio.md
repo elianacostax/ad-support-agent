@@ -73,7 +73,7 @@ No modifica nada ni requiere aprobación.
 |---|---|
 | Cuenta deshabilitada | rechaza (no se restablece en cuentas deshabilitadas) |
 | Cualquier otro caso | pide confirmación → solicitud |
-| Fallback sin Teams/Graph | **reset directo en AD** → `COMPLETED` + contraseña temporal entregada en el mismo mensaje |
+| Fallback sin Teams/Graph | **`FAILED` — fallo cerrado, no restablece la contraseña** |
 | Ejecución | genera contraseña, la aplica y fuerza cambio en el inicio de sesión |
 
 ## 5. Confirmación y timeouts
@@ -174,8 +174,7 @@ Valores observados:
 | Pide confirmación | "La cuenta '<u>' está bloqueada. ¿Deseas solicitar el desbloqueo? Responde sí o no." |
 | Creada (unlock) | "...fue enviada a Mesa de Ayuda. Número de solicitud: #N. Quedará pendiente de aprobación. Te avisaré cuando sea resuelta." |
 | Creada (reset) | "...Te avisaré con la contraseña temporal cuando sea aprobada." |
-| Fallback reset inmediato | "La contraseña de '<u>' fue restablecida correctamente (solicitud #N). Contraseña temporal: \"X\". Debe cambiarla al iniciar sesión." |
-| Fallback sin Teams (unlock) | "La solicitud fue registrada, pero no fue posible crear la aprobación en Microsoft Teams..." |
+| Fallback sin Teams (reset y unlock) | "No fue posible crear la aprobación en Microsoft Teams para [restablecer la contraseña/el desbloqueo]. Intenta nuevamente más tarde." |
 | Cancelada | "Solicitud cancelada." |
 | Expirada (2 min) | "La solicitud ... ha vencido por tiempo de espera. Por seguridad, debes iniciar nuevamente la solicitud." |
 | Rechazo | "Tu solicitud de [restablecimiento de contraseña/desbloqueo] para '<u>' fue RECHAZADA. Motivo: <comentario>." |

@@ -303,9 +303,9 @@ async def handle_teams_message(ctx):
 
         response = agent.process(message)
 
-        print(
-            f"[TEAMS] response={response!r}"
-        )
+        # No registrar la respuesta completa: en un fallback podría
+        # contener la contraseña temporal.
+        print(f"[TEAMS] response_len={len(response)}")
 
         await ctx.reply(response)
 

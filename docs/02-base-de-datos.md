@@ -88,8 +88,7 @@ También existe la tabla `alembic_version` (control de migraciones).
 ```mermaid
 stateDiagram-v2
     [*] --> PENDING : create_request() + aprobación creada en Graph
-    [*] --> COMPLETED : fallback PASSWORD_RESET (sin Teams, reset directo)
-    [*] --> FAILED : fallback con error / UNLOCK sin Teams
+    [*] --> FAILED : fallo al crear aprobación en Teams/Graph (sin tocar AD)
 
     PENDING --> APPROVED : worker sync (Graph: Approve) o API approve()
     PENDING --> REJECTED : worker sync (Graph: Reject) o API reject()

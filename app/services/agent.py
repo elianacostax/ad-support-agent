@@ -488,7 +488,10 @@ class ADSupportAgent:
 
                 graph_access_token = None
 
-                token_result = acquire_approval_token()
+                try:
+                    token_result = acquire_approval_token()
+                except Exception:
+                    token_result = None
 
                 if token_result:
                     graph_access_token = token_result.get(
@@ -557,15 +560,15 @@ class ADSupportAgent:
 
                 if was_unlock:
                     return self._finish(
-                        "La solicitud fue registrada, pero no fue "
-                        "posible crear la aprobación en Microsoft "
-                        "Teams. Intenta nuevamente más tarde."
+                        "No fue posible crear la aprobación en Microsoft "
+                        "Teams para el desbloqueo. Intenta nuevamente "
+                        "más tarde."
                     )
 
                 return self._finish(
                     "No fue posible crear la aprobación en Microsoft "
-                    "Teams ni restablecer la contraseña en este "
-                    "momento. Intenta nuevamente más tarde."
+                    "Teams para restablecer la contraseña. Intenta "
+                    "nuevamente más tarde."
                 )
 
             except Exception:
@@ -621,6 +624,8 @@ class ADSupportAgent:
             # Restablecimiento inmediato (fallback cuando no fue
             # posible crear la aprobación en Teams): se confirma
             # a la usuario con la contraseña temporal.
+            # La aprobación es obligatoria, por lo que este bloque
+            # ya no debería alcanzarse para PASSWORD_RESET.
             if approval.status == "COMPLETED" and not was_unlock:
                 temp_password = approval.__dict__.get(
                     "temp_password"
